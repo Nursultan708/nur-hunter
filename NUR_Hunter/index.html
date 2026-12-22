@@ -1,0 +1,59 @@
+<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>NUR Hunter</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f2f5fb;color:#152543;font:15px/1.5 system-ui}header{background:#102343;color:white;padding:22px 5%;display:flex;align-items:center;gap:15px;flex-wrap:wrap}strong{font-size:23px;letter-spacing:-1px}strong i{color:#78cfff;font-style:normal}header span{margin-right:auto;color:#b9d5fa}main{max-width:1120px;margin:30px auto;padding:0 18px;display:grid;grid-template-columns:1fr 320px;gap:24px}section{min-width:0}h1{margin:0;font-size:29px;letter-spacing:-1px}p{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}button,a,input,textarea,select{font:inherit;border-radius:9px;padding:9px 13px;border:1px solid #dae2f0;background:white;color:#16458d}button,a{cursor:pointer;text-decoration:none;font-weight:600}button:hover,a:hover{background:#e0efff;color:#124bbb}.primary{background:#1963e7;color:white;border-color:transparent}input:not([type=checkbox]),textarea{width:100%;margin:6px 0 12px;color:#16294a}input[type=checkbox]{accent-color:#1963e7}article,details{background:white;border:1px solid #dee5f1;border-radius:16px;padding:19px;margin:14px 0;box-shadow:0 4px 12px #15378106}details:first-child{margin-top:0}summary{font-weight:700;cursor:pointer}small,label{display:block;color:#556885;margin:6px 0}b{color:#1457cb}nav{display:flex;gap:7px;flex-wrap:wrap;align-items:center}.row{justify-content:space-between}#info{color:#b14027}#sources{overflow-wrap:anywhere}#sources small{border-bottom:1px solid #edf1f9;padding-bottom:6px}#cats{display:grid;grid-template-columns:1fr 1fr;font-size:13px;margin-top:10px}#cats label{margin:3px 0}code{font-size:16px;background:#e7f0ff;display:block;padding:10px;user-select:all}aside{min-width:0}@media(max-width:760px){main{grid-template-columns:1fr}aside{grid-row:1}header{gap:8px}article{padding:14px}}
+</style>
+<header><strong><i>◉ NUR</i> Hunter</strong><span id=state>Загрузка</span><button id=pause>Пауза</button><button class=primary id=scan>Проверить</button></header>
+<main><section><nav class=row><h1>Лента заказов</h1><button id=stars>☆ Избранное</button></nav>
+<small id=count></small><input id=q placeholder="Поиск по тексту, категории или каналу"><div id=feed></div></section>
+<aside><details id=settings><summary>Настройки поиска</summary><div id=cats></div>
+<label>Каналы через пробел<textarea rows=5 id=channels></textarea></label><label>Исключить слова через запятую<input id=exclude placeholder="офис, full-time"></label>
+<label>Пауза между проверками, сек.<input id=interval type=number min=60 max=3600></label><button class=primary id=save>Сохранить</button></details>
+<details><summary id=tg>Уведомления в Telegram</summary>
+<p>Создай отдельного бота через <a style="padding:0;border:none" target=_blank rel=noopener href="https://t.me/BotFather">@BotFather</a> командой /newbot. Нажми «Старт» в чате со своим ботом и отправь ему этот код.</p><code id=pair></code><small>Введи токен только здесь. Он сохранится в локальной базе. После подключения придут заказы за сутки.</small>
+<input type=password autocomplete=off id=token placeholder="Токен бота"><nav><button class=primary id=connect>Подключить</button><button id=off>Отключить</button></nav></details>
+<details id=sourceBox open><summary>Проверка каналов</summary><div id=sources></div></details>
+<small>NUR Digital · 1.0<br>Время устройства. Проверь условия в оригинале перед откликом.</small></aside></main>
+<script>
+const $=x=>document.getElementById(x),esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let data,fav=false,last='',prev=''
+function render(){
+ let c=data.config
+ $('state').textContent=data.demo?'Демо · вымышленные заказы':c.paused?'На паузе':'Поиск включён · '+c.channels.length+' каналов'
+ $('pause').textContent=c.paused?'Продолжить':'Пауза'
+ $('tg').textContent=c.chat?'Telegram подключён ✓':'Уведомления в Telegram'
+ $('pair').textContent=data.code
+ $('sources').innerHTML=data.demo?'Сеть отключена в демо':(data.status['Система']||'')+c.channels.map(x=>'<small><b>@'+esc(x)+'</b><br>'+esc(data.status[x]||'Ожидание')+'</small>').join('')
+ let list=data.jobs.filter(j=>(!fav||j.star)&&(j.body+j.category+j.url).toLowerCase().includes($('q').value.toLowerCase()))
+ $('count').textContent='Показано '+list.length+' · за последние сутки '+list.filter(j=>Date.now()/1000-j.stamp<86400).length
+ let id=JSON.stringify(list)
+ if(id===last)return
+ last=id
+ $('feed').innerHTML=list.map(j=>'<article><nav class=row><b>'+esc(j.category)+'</b><button data-star="'+esc(j.url)+'">'+(j.star?'★':'☆')+'</button></nav><small>'+new Date(j.stamp*1000).toLocaleString('ru-RU')+' · @'+esc(j.url.split('/')[3])+(j.sent===2?' · Закрыто':j.sent?' · Отправлено':'')+'</small><p>'+esc(j.body)+'</p>'+(data.demo?'': '<a style="display:inline-block" class=primary target=_blank rel=noopener href="'+esc(j.url)+'">Открыть в Telegram ↗</a>')+'</article>').join('')||'<article>Нет совпадений. Проверь состояние каналов и настройки поиска.</article>'
+}
+async function api(p={}){
+ try{
+ let d=await (await fetch('/',{method:'POST',headers:{'X-Hunter':'__KEY__'},body:JSON.stringify(p)})).json()
+ if(d.error){alert(d.error);return}
+ if(!data){
+ let c=d.config
+ $('cats').innerHTML=d.cats.map(x=>'<label><input type=checkbox value="'+x+'" '+(c.categories.includes(x)?'checked':'')+'>'+x+'</label>').join('')
+ $('channels').value=c.channels.join(' ')
+ $('exclude').value=c.exclude
+ $('interval').value=c.interval
+ if(innerWidth<760)$('sourceBox').open=false
+ }
+ data=d;render()
+ if(p.channels)$('settings').open=false
+ if(p.token)$('token').value=''
+ }catch(e){$('state').textContent='Нет связи · перезагрузи страницу после запуска'}
+}
+$('save').onclick=()=>api({categories:Array.from(document.querySelectorAll('#cats input:checked'),x=>x.value),channels:$('channels').value,exclude:$('exclude').value,interval:$('interval').value})
+$('scan').onclick=()=>{if(data.demo||data.config.paused){alert('Проверка доступна при активном поиске');return}api({run:true});$('scan').textContent='Запрошено';setTimeout(()=>$('scan').textContent='Проверить',2000)}
+$('pause').onclick=()=>api({pause:!data.config.paused})
+$('stars').onclick=()=>{fav=!fav;$('stars').textContent=fav?'Все заказы':'☆ Избранное';render()}
+$('feed').onclick=e=>{if(e.target.dataset.star)api({star:e.target.dataset.star})}
+$('q').oninput=render
+$('connect').onclick=()=>api({token:$('token').value})
+$('off').onclick=()=>api({disconnect:true})
+api();setInterval(()=>api(),5000)
+</script></html>
